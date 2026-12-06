@@ -157,21 +157,48 @@ function stacked(groups, h = 100){
     <span style="font-size:10px;opacity:.75;height:12px;white-space:nowrap">${g.label}</span></div>`).join('')}</div>`;
 }
 function legend(sports){ return `<div class="chips" style="gap:10px;margin-top:8px;font-size:11px">${sports.map(s => `<span style="display:inline-flex;align-items:center;gap:5px"><i style="width:8px;height:8px;border-radius:3px;background:${SPORTS[s].color}"></i>${SPORTS[s].name}</span>`).join('')}</div>`; }
-/* line: pts [{x:dateKey, y}] */
-function line(pts, {h = 110, goal = null, fmt = v => v.toFixed(1), invert = false} = {}){
-  if (pts.length < 2) return `<div class="empty small">Not enough entries yet. Your curve appears after the second one.</div>`;
-  const W = 320, P = 8, xs = pts.map(p => pdate(p.x).getTime()), ys = pts.map(p => p.y).concat(goal != null ? [goal] : []);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), yr = (y1-y0) || 1;
-  const X = t => P + (t-x0)/((x1-x0)||1)*(W-2*P), Y = v => P + 10 + (1-(v-y0)/yr)*(h-2*P-20);
-  const pp = pts.map((p,i) => [X(xs[i]), Y(p.y)]);
-  let d = `M${pp[0][0]},${pp[0][1]}`; for (let i = 1; i < pp.length; i++) { const [ax,ay] = pp[i-1], [bx,by] = pp[i], mx = (ax+bx)/2; d += ` C${mx},${ay} ${mx},${by} ${bx},${by}`; }
-  const id = 'ln'+(MQ++), last = pp[pp.length-1];
-  return `<svg viewBox="0 0 ${W} ${h+16}" width="100%" style="overflow:visible"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><filter id="${id}f"><feGaussianBlur stdDeviation="2.5"/></filter></defs>
-   ${goal != null ? `<line x1="${P}" x2="${W-P}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="rgba(255,255,255,.6)" stroke-dasharray="4 4"/><text x="${W-P}" y="${Y(goal)-5}" text-anchor="end" fill="#fff" font-size="10" opacity=".85">goal ${fmt(goal)}</text>` : ''}
-   <path d="${d} L${last[0]},${h} L${pp[0][0]},${h}Z" fill="url(#${id})"/>
-   <path d="${d}" fill="none" stroke="#fff" stroke-width="3" filter="url(#${id}f)" opacity=".8"/><path d="${d}" fill="none" stroke="#fff" stroke-width="1.8"/>
-   ${pp.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="2.4" fill="#fff"/>`).join('')}
-   <circle cx="${last[0]}" cy="${last[1]}" r="9" fill="#fff" opacity=".3"/>
-   <text x="${P}" y="${h+14}" fill="#fff" font-size="10" opacity=".75">${fmtShort(pts[0].x)}</text><text x="${W-P}" y="${h+14}" text-anchor="end" fill="#fff" font-size="10" opacity=".75">${fmtShort(pts[pts.length-1].x)}</text>
-   <text x="${pp[0][0]+4}" y="${pp[0][1]-8}" fill="#fff" font-size="11">${fmt(pts[0].y)}</text><text x="${last[0]-4}" y="${last[1]-12}" text-anchor="end" fill="#fff" font-size="12" font-weight="600">${fmt(pts[pts.length-1].y)}</text></svg>`;
+/* line chart: series [{x:dateKey, y:number|null}]. Missing values (null or 0) leave a gap: the curve stops and restarts at the next value.
+   Touch or drag on it to show a cursor with the exact value of each point. */
+const CHARTS = {};
+function line(series, {h = 200, goal = null, fmt = v => v.toFixed(1), unit = ''} = {}){
+  const pts = series.filter(p => p.y != null && p.y !== 0 && !isNaN(p.y));
+  if (pts.length < 2) return `<div class="empty small">${pts.length ? 'One entry so far. Your curve appears after the second one.' : 'No values yet for this one.'}</div>`;
+  const W = 340, L = 34, R = 10, T = 14, B = 22, id = 'ch' + (MQ++);
+  const xs = series.map(p => pdate(p.x).getTime()), ys = pts.map(p => p.y).concat(goal != null ? [goal] : []);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs); let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const padY = Math.max((y1 - y0) * .12, .3); y0 -= padY; y1 += padY;
+  const X = t => L + (t - x0) / ((x1 - x0) || 1) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
+  // split into segments at missing values
+  const segs = []; let cur = [];
+  series.forEach((p, i) => { if (p.y == null || p.y === 0 || isNaN(p.y)) { if (cur.length) segs.push(cur); cur = []; } else cur.push([X(xs[i]), Y(p.y)]); });
+  if (cur.length) segs.push(cur);
+  const path = s => { let d = `M${s[0][0]},${s[0][1]}`; for (let i = 1; i < s.length; i++) { const [ax,ay] = s[i-1], [bx,by] = s[i], mx = (ax+bx)/2; d += ` C${mx},${ay} ${mx},${by} ${bx},${by}`; } return d; };
+  const grid = [0, .5, 1].map(f => { const v = y0 + padY + (y1 - y0 - 2*padY) * f; return `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(255,255,255,.14)"/><text x="${L-6}" y="${Y(v)+3.5}" text-anchor="end" fill="#fff" font-size="10" opacity=".7">${fmt(v)}</text>`; }).join('');
+  const P = pts.map(p => ({X: X(pdate(p.x).getTime()), Y: Y(p.y), x: p.x, y: p.y}));
+  CHARTS[id] = {P, fmt, unit, W, h};
+  const last = P[P.length-1];
+  return `<div class="chart hscroll" data-chart="${id}" style="position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none">
+  <svg viewBox="0 0 ${W} ${h}" width="100%" style="display:block;overflow:visible"><defs><linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><filter id="${id}f"><feGaussianBlur stdDeviation="2.5"/></filter></defs>
+   ${grid}
+   ${goal != null ? `<line x1="${L}" x2="${W-R}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="rgba(255,255,255,.7)" stroke-dasharray="4 4"/><text x="${W-R}" y="${Y(goal)-5}" text-anchor="end" fill="#fff" font-size="10" opacity=".9">goal ${fmt(goal)}</text>` : ''}
+   ${segs.map(s => s.length > 1 ? `<path d="${path(s)} L${s[s.length-1][0]},${h-B} L${s[0][0]},${h-B}Z" fill="url(#${id}g)"/><path d="${path(s)}" fill="none" stroke="#fff" stroke-width="3" filter="url(#${id}f)" opacity=".8"/><path d="${path(s)}" fill="none" stroke="#fff" stroke-width="2"/>` : '').join('')}
+   ${P.map(p => `<circle cx="${p.X}" cy="${p.Y}" r="3" fill="#fff"/>`).join('')}
+   <circle cx="${last.X}" cy="${last.Y}" r="9" fill="#fff" opacity=".28"/>
+   <text x="${L}" y="${h-5}" fill="#fff" font-size="10" opacity=".75">${fmtShort(series[0].x)}</text><text x="${W-R}" y="${h-5}" text-anchor="end" fill="#fff" font-size="10" opacity=".75">${fmtShort(series[series.length-1].x)}</text>
+   <g class="cur" style="display:none"><line x1="0" x2="0" y1="${T-6}" y2="${h-B}" stroke="#fff" stroke-width="1.2" stroke-dasharray="3 3"/><circle r="6.5" fill="#fff" stroke="rgba(196,83,47,.9)" stroke-width="2.5"/></g>
+  </svg>
+  <div class="tip glass" style="position:absolute;top:-6px;left:0;padding:6px 10px;border-radius:12px;font-size:12px;white-space:nowrap;pointer-events:none;display:none;transform:translateX(-50%)"></div>
+  <div class="small muted center" style="margin-top:4px">Touch the curve to see each value</div></div>`;
+}
+function chartScrub(el, clientX){
+  const c = CHARTS[el.dataset.chart]; if (!c) return;
+  const r = el.getBoundingClientRect(), sx = (clientX - r.left) / r.width * c.W;
+  let best = c.P[0]; c.P.forEach(p => { if (Math.abs(p.X - sx) < Math.abs(best.X - sx)) best = p; });
+  const g = el.querySelector('.cur'); g.style.display = '';
+  g.querySelector('line').setAttribute('x1', best.X); g.querySelector('line').setAttribute('x2', best.X);
+  g.querySelector('circle').setAttribute('cx', best.X); g.querySelector('circle').setAttribute('cy', best.Y);
+  const tip = el.querySelector('.tip'); tip.style.display = '';
+  tip.innerHTML = `<b style="font-weight:600">${c.fmt(best.y)}${c.unit ? ' ' + c.unit : ''}</b> · ${fmtShort(best.x)} ${best.x.slice(0,4)}`;
+  const px = best.X / c.W * r.width; tip.style.left = Math.min(r.width - tip.offsetWidth/2, Math.max(tip.offsetWidth/2, px)) + 'px';
+  if (navigator.vibrate) try { navigator.vibrate(5); } catch(e) {}
 }

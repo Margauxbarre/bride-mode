@@ -159,9 +159,10 @@ async function photoURL(id){ if (urlCache[id]) return urlCache[id]; const b = aw
 /* ================= measurements ================= */
 const measSorted = () => S.measurements.slice().sort((a,b) => a.date < b.date ? -1 : 1);
 const latestMeas = () => { const m = measSorted(); return m[m.length-1]; };
-function valOnOrBefore(field, k){ const m = measSorted(); for (let i = m.length-1; i >= 0; i--) if (m[i].date <= k && m[i][field] != null) return m[i]; return null; }
-function firstWith(field){ return measSorted().find(m => m[field] != null) || null; }
-function latestWith(field){ const m = measSorted(); for (let i = m.length-1; i >= 0; i--) if (m[i][field] != null) return m[i]; return null; }
+const hasVal = (m, f) => m[f] != null && m[f] !== 0 && !isNaN(m[f]);
+function valOnOrBefore(field, k){ const m = measSorted(); for (let i = m.length-1; i >= 0; i--) if (m[i].date <= k && hasVal(m[i], field)) return m[i]; return null; }
+function firstWith(field){ return measSorted().find(m => hasVal(m, field)) || null; }
+function latestWith(field){ const m = measSorted(); for (let i = m.length-1; i >= 0; i--) if (hasVal(m[i], field)) return m[i]; return null; }
 /* reference entry for comparison modes */
 function refEntry(field, mode){
   const cur = latestWith(field); if (!cur) return null;
@@ -273,7 +274,9 @@ function importSteps(text){
     }
     let m = l.match(/^(\d{4}-\d{2}-\d{2})[:=]([\d.,\s]+)/);
     if (m) { day(m[1]).steps = Math.round(parseCount(m[2])); n++; continue; }
-    if (lines.length === 1 && /^[\d\s.,\u00a0\u202f]+$/.test(l)) { const v = parseCount(l); if (v != null && v < 200000) { day(todayKey()).steps = Math.round(v); n++; } }
+    if (lines.length === 1) { // any text holding one number, e.g. "6420", "6 420", "6,420 steps", "6420.0 pas"
+      const mm = l.match(/\d{1,3}(?:[\s\u00a0\u202f.,']\d{3})+(?![\d])|\d+(?:[.,]\d+)?/);
+      const v = mm ? parseCount(mm[0]) : null; if (v != null && v < 200000) { day(todayKey()).steps = Math.round(v); n++; } }
   }
   if (n) save();
   return n;

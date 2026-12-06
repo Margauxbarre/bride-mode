@@ -262,7 +262,7 @@ function renderProgress(){
     ${Object.keys(mn).length ? `<div class="small mt"><b style="font-weight:500">Most:</b> ${ranked.slice(0,4).filter(m=>mus[m]).map(m=>MUSCLES[m]).join(', ')}</div><div class="small" style="margin-top:6px;opacity:.85"><b style="font-weight:500">Less trained:</b> ${less.map(m=>MUSCLES[m]).join(', ') || 'well balanced'}</div>` : ''}</div>
   ${runs.length ? `<div class="glass card"><div class="row"><span class="lbl">Running</span><span class="lbl">${runs.length} runs · ${fmtN(runKm,1)} km</span></div>
     <div class="grid2 mt"><div><div class="lbl">Avg pace</div><div style="font-size:22px;font-weight:300;margin-top:4px">${fmtPace(runMin, runKm)}</div></div><div><div class="lbl">Longest</div><div style="font-size:22px;font-weight:300;margin-top:4px">${fmtN(Math.max(...runs.map(x=>x.distance||0)),1)} km</div></div></div>
-    <div class="lbl mt">Pace per run (min/km, lower is faster)</div>${line(runs.map(x => ({x:x.date, y:x.duration/x.distance})), {h:90, fmt:v => fmtPace(v,1).replace(' /km','')})}</div>` : ''}
+    <div class="lbl mt">Pace per run (min/km, lower is faster)</div>${line(runs.map(x => ({x:x.date, y:x.duration/x.distance})), {h:170, fmt:v => fmtPace(v,1).replace(' /km',''), unit:'/km'})}</div>` : ''}
   <div class="glass card" style="display:flex;align-items:center;gap:14px"><div class="medal" style="flex:none">${icon('steps','#7a2a18')}</div><div><div class="lbl">Walking corner</div><div style="font-size:17px;font-weight:300;margin-top:3px"><b style="font-weight:500">${fmtN(km,1)} km</b> ${kmFun(km)}</div></div></div>
   ${yearPixels(ui.period === 'year' ? r.a.slice(0,4) : t.slice(0,4))}`;
 }
@@ -283,7 +283,7 @@ function renderBody(){
   const tags = TAGS.map(([f,x,y,side,arm,mirror]) => { const cur = latestWith(f), d = deltaFor(f, mode); if (d != null && d !== 0) zc[f] = d < 0 ? 'loss' : 'gain';
     return {x, y, side, arm:!!arm, mirror:!!mirror || (side > 0 && !!arm), n:MLABEL[f], v: cur ? `${fmtN(cur[f],1)}${d != null ? ' · ' + sgn(d) : ''}` : '—', dc: d == null ? null : d < 0 ? 'loss' : d > 0 ? 'gain' : null}; });
   const isThu = pdate(todayKey()).getDay() === 4;
-  const field = ui.bfield, pts = measSorted().filter(m => m[field] != null).map(m => ({x:m.date, y:m[field]}));
+  const field = ui.bfield, pts = measSorted().map(m => ({x:m.date, y: m[field] != null && m[field] !== 0 ? m[field] : null}));
   const cut = {'3m':addDays(todayKey(),-92), '6m':addDays(todayKey(),-183), '1y':addDays(todayKey(),-366), all:'0000'}[ui.brange];
   const shown = pts.filter(p => p.x >= cut);
   const photoDates = [...new Set(S.photos.map(p => p.date))].sort().reverse();
@@ -300,7 +300,7 @@ function renderBody(){
   <div class="glass card">${MFIELDS.map(([f,n,u]) => { const c = latestWith(f), d = deltaFor(f, mode); return `<div class="mrow"><span>${n}</span><span style="display:flex;gap:8px;align-items:center">${c ? fmtN(c[f],1)+' '+u : '<span class="muted">add on Thursday</span>'}${d != null ? `<span class="delta ${d>0?'up':''}">${sgn(d)}</span>` : ''}</span></div>`; }).join('')}</div>
   <div class="glass card"><div class="row mb"><span class="lbl">Evolution</span><span class="chips">${['3m','6m','1y','all'].map(r => `<button class="chip ${ui.brange===r?'on':''}" style="padding:4px 9px;font-size:11px" data-a="brange" data-r="${r}">${r.toUpperCase()}</button>`).join('')}</span></div>
     <div class="hscroll" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px">${[MFIELDS[10],...MFIELDS.slice(0,10)].map(([f,n]) => `<button class="chip ${field===f?'on':''}" data-a="bfield" data-f="${f}">${n}</button>`).join('')}</div>
-    ${line(shown, {h:120, goal: field === 'weight' ? s.goalWeight : null, fmt: v => v.toFixed(1)})}</div>
+    ${line(trimSeries(shown), {h:230, goal: field === 'weight' ? s.goalWeight : null, fmt: v => v.toFixed(1), unit: field === 'weight' ? 'kg' : 'cm'})}</div>
   ${cm ? `<div class="glass card"><div class="row mb"><span class="lbl">Month comparison</span><span class="lbl">${cm.label}</span></div>${cm.rows.map(([n,a,b,u]) => `<div class="mrow"><span>${n}</span><span class="small" style="display:flex;gap:8px;align-items:center"><span class="muted">${fmtN(a,1)}</span>→<span>${fmtN(b,1)} ${u}</span><span class="delta ${b-a>0?'up':''}">${sgn(b-a)}</span></span></div>`).join('')}</div>` : ''}
   <div class="glass card"><div class="row mb"><span class="lbl">All entries</span><span class="lbl">tap to edit</span></div>
     ${measSorted().reverse().map(m => `<button class="mrow" style="width:100%;text-align:left" data-a="editMeas" data-d="${m.date}"><span>${fmtLong(m.date)}<span class="small muted" style="display:block;margin-top:3px">${MFIELDS.filter(([f]) => m[f] != null).length} values${m.weight != null ? ' · ' + fmtN(m.weight,1) + ' kg' : ''}${m.waist != null ? ' · waist ' + fmtN(m.waist,1) : ''}</span></span>${icon('edit')}</button>`).join('') || '<div class="empty small">No measurements yet.</div>'}
@@ -310,6 +310,7 @@ function renderBody(){
     ${photoDates.length ? photoDates.slice(0, 12).map(d => `<div class="lbl" style="margin:8px 0 6px">${fmtLong(d)}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${['Front','Side','Back'].map(p => { const ph = S.photos.find(x => x.date === d && x.pose === p); return ph ? `<button class="thumb" data-a="photo" data-id="${ph.id}" data-ph="${ph.id}"><span>${p}</span></button>` : `<div class="thumb" style="opacity:.35"><span>${p}</span></div>`; }).join('')}</div>`).join('') : '<div class="empty small">Take front, side and back photos each Thursday. The ghost of your last photo helps you match the pose.</div>'}
   </div>`;
 }
+function trimSeries(s){ let a = 0, b = s.length - 1; while (a <= b && s[a].y == null) a++; while (b >= a && s[b].y == null) b--; return s.slice(a, b + 1); }
 function monthCompare(){
   const m = measSorted(); if (m.length < 2) return null;
   const last = m[m.length-1], ms = monthStart(last.date);
@@ -357,9 +358,19 @@ function stepsSheet(){
 async function pasteSteps(){
   let txt = '';
   try { txt = await navigator.clipboard.readText(); } catch(e) {}
-  if (!txt) { txt = prompt('Paste the text copied by the Shortcut') || ''; }
+  if (txt && applySteps(txt)) return;
+  // clipboard not readable here (or empty): let her paste by hand
+  openSheet(`${sheetHead('Paste your steps', 'From the Shortcut')}
+   <div class="small muted mb">${txt ? 'The copied text was not understood: <b>' + esc(txt.slice(0,60)) + '</b>.<br>' : ''}Run the Shortcut, then press and hold in the box below → <b>Paste</b>.</div>
+   <textarea class="inp" id="stepsPaste" style="height:90px;font-size:16px" placeholder="6420"></textarea>
+   <button class="btn mt" data-a="stepsPasteGo">Import steps</button>`);
+}
+function applySteps(txt){
   const n = importSteps(txt);
-  if (n) { closeSheet(); render(); checkBadges(); toast(`Steps synced · ${n} day${n>1?'s':''}`); } else toast('Nothing to import. Run the Shortcut first.');
+  if (!n) return false;
+  closeSheet(); render(); checkBadges();
+  toast(n === 1 ? `Steps synced · ${fmtN(peekDay(todayKey()).steps || 0)} today` : `Steps synced · ${n} days`);
+  return true;
 }
 function guideSheet(){
   const url = location.href.split('#')[0];
@@ -427,6 +438,8 @@ function settingsSheet(){
    <div class="glass dark card">
     <button class="mrow" style="width:100%" data-a="guide"><span>Steps Shortcut and reminders</span>${icon('chev')}</button>
     <button class="mrow" style="width:100%" data-a="export"><span>Export backup${S.lastBackup ? `<span class="small muted" style="display:block">last ${fmtShort(S.lastBackup)}</span>` : ''}</span>${icon('share')}</button>
+    <button class="mrow" style="width:100%" data-a="copyData"><span>Copy all my data<span class="small muted" style="display:block">to move it to another copy of the app</span></span>${icon('share')}</button>
+    <button class="mrow" style="width:100%" data-a="pasteData"><span>Paste data from another copy</span>${icon('sync')}</button>
     <label class="mrow" style="width:100%"><span>Import backup</span><input type="file" accept="application/json,.json" id="importFile" style="display:none">${icon('sync')}</label>
     <button class="mrow" style="width:100%;color:#ffd3c2" data-a="reset"><span>Erase all data</span>${icon('trash','#ffd3c2')}</button>
    </div>
@@ -438,6 +451,27 @@ function saveSettings(){
   save(); closeSheet(); render(); toast('Settings saved');
 }
 const blobToData = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+
+async function backupJSON(){
+  const photos = []; for (const p of S.photos) { const b = await PDB.get(p.id); if (b) photos.push({...p, data: await blobToData(b)}); }
+  return JSON.stringify({app:'bride-mode', v:1, exported:new Date().toISOString(), state:S, photos});
+}
+function copyData(){
+  const p = backupJSON().then(t => new Blob([t], {type:'text/plain'}));
+  const done = () => { S.lastBackup = todayKey(); save(); toast('All your data is copied'); };
+  try {
+    if (window.ClipboardItem && navigator.clipboard.write) { navigator.clipboard.write([new ClipboardItem({'text/plain': p})]).then(done, fallback); return; }
+  } catch(e) {}
+  fallback();
+  async function fallback(){ const t = await backupJSON(); try { await navigator.clipboard.writeText(t); done(); }
+    catch(e) { openSheet(`${sheetHead('Copy your data')}<div class="small muted mb">Select all the text below and copy it.</div><textarea class="inp" style="height:220px;font-size:12px" readonly>${esc(t)}</textarea>`); } }
+}
+function pasteDataSheet(){
+  openSheet(`${sheetHead('Paste your data', 'Transfer from another copy')}
+   <div class="small muted mb">In the other copy of Bride Mode: Settings → <b>Copy all my data</b>. Then come back here, press and hold in the box below → <b>Paste</b>.</div>
+   <textarea class="inp" id="pasteBox" style="height:200px;font-size:12px" placeholder="Paste here"></textarea>
+   <button class="btn mt" data-a="restorePaste">Restore my data</button>`);
+}
 async function exportBackup(){
   toast('Preparing backup…');
   const photos = []; for (const p of S.photos) { const b = await PDB.get(p.id); if (b) photos.push({...p, data: await blobToData(b)}); }
@@ -447,13 +481,14 @@ async function exportBackup(){
   if (navigator.canShare && navigator.canShare({files:[file]})) { try { await navigator.share({files:[file], title:'Bride Mode backup'}); render(); return; } catch(e) {} }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); render();
 }
-async function importBackup(file){
+async function importBackup(file){ return importText(await file.text()); }
+async function importText(txt){
   try {
-    const j = JSON.parse(await file.text()); if (j.app !== 'bride-mode' || !j.state) throw 0;
-    if (!confirm('Replace the data on this phone with this backup?')) return;
+    const j = JSON.parse(String(txt).trim()); if (j.app !== 'bride-mode' || !j.state) throw 0;
+    if (!confirm(`Restore this backup? It has ${j.state.measurements.length} measurement entries, ${j.state.sessions.length} sessions and ${(j.photos||[]).length} photos. It replaces what is in this copy of the app.`)) return;
     for (const p of j.photos || []) { const b = await (await fetch(p.data)).blob(); await PDB.put(p.id, b); }
     S = j.state; save(); closeSheet(); render(); toast('Backup restored');
-  } catch(e) { toast('This file is not a Bride Mode backup'); }
+  } catch(e) { toast('This is not a Bride Mode backup'); }
 }
 
 /* ================= PHOTOS / CAMERA ================= */
@@ -533,6 +568,7 @@ const A = {
   habit: t => { const h = t.dataset.h, k = todayKey();
     if (h === 'workout') { ui.tab = 'log'; render(); return; } if (h === 'steps') { stepsSheet(); return; }
     day(k)[h] = !peekDay(k)[h]; save(); render(); checkBadges(); },
+  copyData: () => copyData(), pasteData: () => pasteDataSheet(), restorePaste: () => importText($('#pasteBox').value),
   road: () => roadSheet(), settings: () => settingsSheet(), saveSettings, guide: () => guideSheet(), export: () => exportBackup(),
   reset: () => { if (confirm('Erase all your data on this phone? This cannot be undone.') && confirm('Are you sure?')) { localStorage.removeItem(KEY); indexedDB.deleteDatabase('bridemode'); location.reload(); } },
   story: () => { ui.storyMonth = null; storySheet(); }, storyNav: t => { ui.storyMonth = t.dataset.m; storySheet(); },
@@ -550,6 +586,7 @@ const A = {
   bmode: t => { ui.bmode = t.dataset.m; render(); }, outline: () => { ui.outline = !ui.outline; render(); },
   bfield: t => { ui.bfield = t.dataset.f; render(); }, brange: t => { ui.brange = t.dataset.r; render(); },
   paste: () => pasteSteps(),
+  stepsPasteGo: () => { const v = $('#stepsPaste').value; if (!applySteps(v)) toast('No number found. Check the Shortcut result.'); },
   saveSteps: () => { const k = $('#sDate').value || todayKey(), d = day(k); const st = num($('#sSteps').value), km = num($('#sKm').value), kc = num($('#sKcal').value);
     if (st != null) d.steps = Math.round(st); if (km != null) d.km = km; else delete d.km; if (kc != null) d.kcal = Math.round(kc); save(); closeSheet(); render(); checkBadges(); toast('Steps saved'); },
   camera: () => cameraSheet(),
@@ -580,7 +617,19 @@ document.addEventListener('change', async e => {
 });
 
 
+/* ================= chart cursor ================= */
+document.addEventListener('pointerdown', e => { const c = e.target.closest('[data-chart]'); if (c) { ui.scrub = c; chartScrub(c, e.clientX); } });
+document.addEventListener('pointermove', e => { if (ui.scrub) chartScrub(ui.scrub, e.clientX); });
+document.addEventListener('touchmove', e => { if (ui.scrub && e.touches[0]) chartScrub(ui.scrub, e.touches[0].clientX); }, {passive:true});
+['pointerup','pointercancel','touchend'].forEach(t => document.addEventListener(t, () => { ui.scrub = null; }));
+
 /* ================= gestures: swipe down closes a sheet, fast swipe right goes back ================= */
+function ptr(p, spin){
+  let el = $('#ptr'); if (!el) { el = document.createElement('div'); el.id = 'ptr'; el.className = 'glass'; el.style.cssText = 'position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 8px);z-index:40;padding:8px 14px;border-radius:99px;font-size:13px;display:flex;align-items:center;gap:8px;transform:translate(-50%,-80px);transition:transform .25s,opacity .25s;white-space:nowrap'; document.body.appendChild(el); }
+  const ready = p > 75 * .55 * 1.8 || spin;
+  el.innerHTML = `<span style="display:inline-flex;width:18px;height:18px;${spin ? 'animation:spin 1s linear infinite' : `transform:rotate(${p*3}deg)`}">${icon('sync')}</span>${spin ? 'Syncing steps…' : ready ? 'Release to sync steps' : 'Pull to sync steps'}`;
+  el.style.opacity = p ? 1 : 0; el.style.transform = `translate(-50%, ${p ? Math.min(p, 70) - 30 : -80}px)`;
+}
 (function gestures(){
   let g = null;
   const noSwipe = el => el.closest('input[type=range], .hscroll, .cmp, video, textarea, select');
@@ -594,9 +643,10 @@ document.addEventListener('change', async e => {
     const t = e.touches[0]; g.dx = t.clientX - g.x; g.dy = t.clientY - g.y;
     if (!g.mode) {
       if (Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8) return;
-      g.mode = Math.abs(g.dx) > Math.abs(g.dy) ? (g.dx > 0 ? 'right' : 'none') : (g.dy > 0 && g.sh && g.top ? 'down' : 'none');
+      g.mode = Math.abs(g.dx) > Math.abs(g.dy) ? (g.dx > 0 ? 'right' : 'none') : (g.dy > 0 && g.sh && g.top ? 'down' : g.dy > 0 && !g.sh && window.scrollY <= 0 ? 'pull' : 'none');
     }
     if (g.mode === 'down' && g.sh) { if (g.sh.scrollTop > 0) { g.mode = 'none'; return; } e.preventDefault(); g.sh.style.transition = 'none'; g.sh.style.transform = `translateY(${Math.max(0, g.dy)}px)`; }
+    if (g.mode === 'pull') { e.preventDefault(); const p = Math.min(140, g.dy * .55); ptr(p); $('#app').style.transition = 'none'; $('#app').style.transform = `translateY(${p}px)`; }
     if (g.mode === 'right') { const el = g.sh || $('#app'); el.style.transition = 'none'; el.style.transform = `translateX(${Math.max(0, g.dx)*.6}px)`; }
   }, {passive:false});
   document.addEventListener('touchend', () => {
@@ -604,6 +654,10 @@ document.addEventListener('change', async e => {
     if (g.mode === 'down' && g.sh) {
       if (g.dy > 120 || (g.dy > 40 && g.dy / dt > .5)) animateClose(g.sh, 'down', closeSheet);
       else { g.sh.style.transition = 'transform .25s cubic-bezier(.2,.9,.3,1)'; g.sh.style.transform = ''; }
+    }
+    if (g.mode === 'pull') {
+      const ok = g.dy * .55 > 75; $('#app').style.transition = 'transform .3s cubic-bezier(.2,.9,.3,1)'; $('#app').style.transform = '';
+      if (ok) { ptr(60, true); pasteSteps().finally(() => setTimeout(() => ptr(0), 300)); } else ptr(0);
     }
     if (g.mode === 'right') {
       const el = g.sh || $('#app'), fast = g.dx > 60 && g.dx / dt > .35, far = g.dx > 140;
