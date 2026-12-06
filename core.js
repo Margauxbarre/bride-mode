@@ -245,17 +245,35 @@ function streak(){
   return n;
 }
 function stepStreak(){ let n = 0, k = todayKey(); if ((peekDay(k).steps || 0) < 7000) k = addDays(k, -1); while ((peekDay(k).steps || 0) >= 7000) { n++; k = addDays(k, -1); } return n; }
+function parseCount(s){
+  s = String(s || '').replace(/[\s\u00a0\u202f']/g, '');
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) return +s.replace(/[.,]/g, '');
+  const n = parseFloat(s.replace(',', '.')); return isNaN(n) ? null : n;
+}
+function parseAnyDate(s){
+  s = String(s || '').trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/))) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+  return null;
+}
 function importSteps(text){
-  // formats: "BM|2026-12-05|6420|4.6|238" lines, or "2026-12-05:6420" pairs, or plain number = today
+  // accepts "BM|8421", "BM | 05/12/2026 | 8 421 | 6,2 | 310", "BM|2026-12-05|8421", "2026-12-05:8421", or a plain number (= today)
   let n = 0; const t = String(text || '').trim(); if (!t) return 0;
-  const lines = t.split(/[\n;,]+/);
+  const lines = t.split(/\n+/);
   for (const raw of lines) {
     const l = raw.trim(); if (!l) continue;
-    let m = l.match(/^BM\|(\d{4}-\d{2}-\d{2})\|([\d.,\s]+)(?:\|([\d.,]+))?(?:\|([\d.,]+))?/i);
-    if (m) { const d = day(m[1]); d.steps = Math.round(num(m[2].replace(/\s/g,''))); if (m[3]) d.km = num(m[3]); if (m[4]) d.kcal = Math.round(num(m[4])); n++; continue; }
-    m = l.match(/^(\d{4}-\d{2}-\d{2})[:=]([\d.]+)/);
-    if (m) { day(m[1]).steps = Math.round(+m[2]); n++; continue; }
-    if (/^[\d\s.,]+$/.test(l) && lines.length === 1) { const v = Math.round(num(l.replace(/[\s,]/g,''))); if (v != null && v < 200000) { day(todayKey()).steps = v; n++; } }
+    if (/^BM\b/i.test(l)) {
+      const parts = l.split('|').map(x => x.trim()).slice(1).filter(x => x !== '');
+      let date = todayKey(); if (parts.length && parseAnyDate(parts[0])) date = parseAnyDate(parts.shift());
+      const st = parseCount(parts[0]); if (st == null) continue;
+      const d = day(date); d.steps = Math.round(st);
+      const km = parseCount(parts[1]); if (km != null) d.km = +km.toFixed(2);
+      const kc = parseCount(parts[2]); if (kc != null) d.kcal = Math.round(kc);
+      n++; continue;
+    }
+    let m = l.match(/^(\d{4}-\d{2}-\d{2})[:=]([\d.,\s]+)/);
+    if (m) { day(m[1]).steps = Math.round(parseCount(m[2])); n++; continue; }
+    if (lines.length === 1 && /^[\d\s.,\u00a0\u202f]+$/.test(l)) { const v = parseCount(l); if (v != null && v < 200000) { day(todayKey()).steps = Math.round(v); n++; } }
   }
   if (n) save();
   return n;

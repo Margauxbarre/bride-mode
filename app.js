@@ -1,10 +1,27 @@
 'use strict';
 /* ================= UI state ================= */
-const ui = { tab:'home', sport:null, form:{}, rows:[], logDate:todayKey(), period:'week', poff:0, bmode:'week', outline:false, bfield:'weight', brange:'all', storyMonth:null, cam:null };
+const ui = { hist:[], nohist:false, tab:'home', sport:null, form:{}, rows:[], logDate:todayKey(), period:'week', poff:0, bmode:'week', outline:false, bfield:'weight', brange:'all', storyMonth:null, cam:null };
 
 function toast(msg){ const t = document.createElement('div'); t.className = 'toast glass'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
-function openSheet(html, cls = ''){ $('#sheetRoot').innerHTML = `<div class="sheetwrap" data-a="closeBg"><div class="sheet ${cls}"><div class="grab"></div>${html}</div></div>`; }
-function closeSheet(){ stopCam(); $('#sheetRoot').innerHTML = ''; }
+const sheetStack = [];
+function showSheet(s){ $('#sheetRoot').innerHTML = `<div class="sheetwrap" data-a="closeBg"><div class="sheet ${s.cls}"><div class="grab"></div>${s.html}</div></div>`; }
+function openSheet(html, cls = ''){
+  // re-rendering the same kind of sheet replaces it instead of stacking
+  const top = sheetStack[sheetStack.length-1], kind = (html.match(/class="h1[^"]*">([^<]*)/) || [])[1] || '';
+  const s = {html, cls, kind};
+  if ($('#sheetRoot').innerHTML && top && top.kind === kind) sheetStack[sheetStack.length-1] = s;
+  else { if (!$('#sheetRoot').innerHTML) sheetStack.length = 0; sheetStack.push(s); }
+  showSheet(s);
+}
+function closeSheet(){ stopCam(); sheetStack.length = 0; $('#sheetRoot').innerHTML = ''; }
+function backSheet(){ stopCam(); sheetStack.pop(); const p = sheetStack[sheetStack.length-1]; if (p) { showSheet(p); if (ui.tab === 'body') hydratePhotos(); } else $('#sheetRoot').innerHTML = ''; }
+function animateClose(el, dir, done){ el.style.transition = 'transform .22s ease-in'; el.style.transform = dir === 'down' ? 'translateY(110%)' : 'translateX(110%)'; const w = el.closest('.sheetwrap'); if (w) { w.style.transition = 'opacity .22s'; w.style.opacity = '0'; } setTimeout(done, 200); }
+function goBack(){
+  const sh = $('.sheet');
+  if (sh) { animateClose(sh, 'right', () => sheetStack.length > 1 ? backSheet() : closeSheet()); return true; }
+  if (ui.hist.length) { ui.tab = ui.hist.pop(); ui.nohist = true; render(); ui.nohist = false; scrollTo(0, 0); return true; }
+  return false;
+}
 const sheetHead = (title, sub = '') => `<div class="row mb"><div>${sub ? `<div class="lbl">${sub}</div>` : ''}<div class="h1">${title}</div></div><button class="x glass dark" data-a="close" aria-label="Close">✕</button></div>`;
 
 const BLOBS = {
@@ -85,7 +102,7 @@ function renderHome(){
 const SPORT_ORDER = ['pilates','home','incline','japanese','running','rest'];
 function fld(key, label, unit = '', type = 'number', ph = ''){
   const v = ui.form[key] ?? '';
-  return `<label class="field"><span>${label}${unit ? ' (' + unit + ')' : ''}</span><input class="inp" data-f="${key}" type="${type === 'text' ? 'text' : 'number'}" inputmode="${type === 'text' ? 'numeric' : 'decimal'}" step="any" value="${esc(v)}" placeholder="${ph}"></label>`;
+  return `<label class="field"><span>${label}${unit ? ' (' + unit + ')' : ''}</span><input class="inp" data-f="${key}" type="text" inputmode="${type === 'text' ? 'text' : 'decimal'}" autocomplete="off" value="${esc(v)}" placeholder="${ph}"></label>`;
 }
 const pair = (a, b) => `<div class="grid2" style="gap:10px">${a}${b}</div>`;
 function chipsPick(key, opts, multi){
@@ -99,7 +116,7 @@ function exRows(){
       <select class="inp" data-r="${i}" data-rf="name"><option value="__custom" ${r.name==='__custom'||(!EXERCISES[r.name]&&r.name)?'selected':''}>Custom…</option>${names.map(n => `<option ${r.name===n?'selected':''}>${n}</option>`).join('')}</select>
       <input class="inp" data-r="${i}" data-rf="sets" type="number" inputmode="numeric" placeholder="sets" value="${esc(r.sets ?? '')}">
       <input class="inp" data-r="${i}" data-rf="reps" type="number" inputmode="numeric" placeholder="reps" value="${esc(r.reps ?? '')}">
-      <input class="inp" data-r="${i}" data-rf="kg" type="number" inputmode="decimal" step="any" placeholder="kg" value="${esc(r.kg ?? '')}">
+      <input class="inp" data-r="${i}" data-rf="kg" type="text" inputmode="decimal" autocomplete="off" placeholder="kg" value="${esc(r.kg ?? '')}">
       <button class="x" data-a="rowdel" data-i="${i}" aria-label="Remove">✕</button>
     </div>
     ${r.name === '__custom' || (r.name && !EXERCISES[r.name]) ? `<div style="margin:-2px 0 12px"><input class="inp mb" data-r="${i}" data-rf="custom" placeholder="Exercise name" value="${esc(r.custom ?? '')}" style="height:40px"><div class="chips">${Object.entries(MUSCLES).map(([m,n]) => `<button class="chip ${(r.muscles||[]).includes(m)?'on':''}" style="padding:5px 9px;font-size:11px" data-a="rowmus" data-i="${i}" data-m="${m}">${n}</button>`).join('')}</div></div>` : ''}`).join('');
@@ -282,9 +299,12 @@ function renderBody(){
   <div class="row" style="justify-content:center;gap:8px;margin:-4px 0 14px"><button class="chip ${ui.outline?'on':''}" data-a="outline">${ui.outline ? 'Hide' : 'Show'} ${mode === 'start' ? 'start' : 'previous'} silhouette</button><span class="chip" style="background:none;border-color:transparent">● <span style="color:#ffd3c2;margin-left:3px">smaller</span>&nbsp;● <span style="color:#ffe9b0;margin-left:3px">bigger</span></span></div>
   <div class="glass card">${MFIELDS.map(([f,n,u]) => { const c = latestWith(f), d = deltaFor(f, mode); return `<div class="mrow"><span>${n}</span><span style="display:flex;gap:8px;align-items:center">${c ? fmtN(c[f],1)+' '+u : '<span class="muted">add on Thursday</span>'}${d != null ? `<span class="delta ${d>0?'up':''}">${sgn(d)}</span>` : ''}</span></div>`; }).join('')}</div>
   <div class="glass card"><div class="row mb"><span class="lbl">Evolution</span><span class="chips">${['3m','6m','1y','all'].map(r => `<button class="chip ${ui.brange===r?'on':''}" style="padding:4px 9px;font-size:11px" data-a="brange" data-r="${r}">${r.toUpperCase()}</button>`).join('')}</span></div>
-    <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px">${[MFIELDS[10],...MFIELDS.slice(0,10)].map(([f,n]) => `<button class="chip ${field===f?'on':''}" data-a="bfield" data-f="${f}">${n}</button>`).join('')}</div>
+    <div class="hscroll" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px">${[MFIELDS[10],...MFIELDS.slice(0,10)].map(([f,n]) => `<button class="chip ${field===f?'on':''}" data-a="bfield" data-f="${f}">${n}</button>`).join('')}</div>
     ${line(shown, {h:120, goal: field === 'weight' ? s.goalWeight : null, fmt: v => v.toFixed(1)})}</div>
   ${cm ? `<div class="glass card"><div class="row mb"><span class="lbl">Month comparison</span><span class="lbl">${cm.label}</span></div>${cm.rows.map(([n,a,b,u]) => `<div class="mrow"><span>${n}</span><span class="small" style="display:flex;gap:8px;align-items:center"><span class="muted">${fmtN(a,1)}</span>→<span>${fmtN(b,1)} ${u}</span><span class="delta ${b-a>0?'up':''}">${sgn(b-a)}</span></span></div>`).join('')}</div>` : ''}
+  <div class="glass card"><div class="row mb"><span class="lbl">All entries</span><span class="lbl">tap to edit</span></div>
+    ${measSorted().reverse().map(m => `<button class="mrow" style="width:100%;text-align:left" data-a="editMeas" data-d="${m.date}"><span>${fmtLong(m.date)}<span class="small muted" style="display:block;margin-top:3px">${MFIELDS.filter(([f]) => m[f] != null).length} values${m.weight != null ? ' · ' + fmtN(m.weight,1) + ' kg' : ''}${m.waist != null ? ' · waist ' + fmtN(m.waist,1) : ''}</span></span>${icon('edit')}</button>`).join('') || '<div class="empty small">No measurements yet.</div>'}
+  </div>
   <div class="glass card"><div class="row mb"><span class="lbl">Thursday photos</span><span class="lbl">${S.photos.length} photos</span></div>
     <div class="grid2" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px"><button class="btn sm" style="width:100%" data-a="camera">${''}Take photos</button><button class="btn ghost sm" style="width:100%" data-a="compare" ${photoDates.length < 2 ? 'disabled style="width:100%;opacity:.5"' : ''}>Compare</button></div>
     ${photoDates.length ? photoDates.slice(0, 12).map(d => `<div class="lbl" style="margin:8px 0 6px">${fmtLong(d)}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">${['Front','Side','Back'].map(p => { const ph = S.photos.find(x => x.date === d && x.pose === p); return ph ? `<button class="thumb" data-a="photo" data-id="${ph.id}" data-ph="${ph.id}"><span>${p}</span></button>` : `<div class="thumb" style="opacity:.35"><span>${p}</span></div>`; }).join('')}</div>`).join('') : '<div class="empty small">Take front, side and back photos each Thursday. The ghost of your last photo helps you match the pose.</div>'}
@@ -299,19 +319,23 @@ function monthCompare(){
   return rows.length ? {label:`${MON[p.getMonth()]} → ${MON[d.getMonth()]}`, rows} : null;
 }
 async function hydratePhotos(){ for (const el of document.querySelectorAll('[data-ph]')) { const u = await photoURL(el.dataset.ph); if (u) el.style.backgroundImage = `url(${u})`; } }
-function measureSheet(welcome){
-  const k = todayKey(), dv = welcome ? S.settings.startDate : k;
-  openSheet(`${welcome ? `<div class="lbl">Welcome to Bride Mode</div><div class="h1 mb">Let's set your starting point</div><label class="field"><span>Your first name</span><input class="inp" id="wName" placeholder="For your greeting"></label><div class="small muted mb">Enter the measurements you took on your start day. Everything stays on this phone.</div>` : sheetHead('Measurements', 'Thursday morning, before breakfast')}
+function measureSheet(welcome, editDate){
+  const k = todayKey(), dv = editDate || (welcome ? S.settings.startDate : k), ed = editDate ? S.measurements.find(m => m.date === editDate) : null;
+  openSheet(`${welcome ? `<div class="lbl">Welcome to Bride Mode</div><div class="h1 mb">Let's set your starting point</div><label class="field"><span>Your first name</span><input class="inp" id="wName" placeholder="For your greeting"></label><div class="small muted mb">Enter the measurements you took on your start day. Everything stays on this phone.</div>` : sheetHead(ed ? 'Edit measurements' : 'Measurements', ed ? fmtLong(ed.date) : 'Thursday morning, before breakfast')}
    <label class="field"><span>Date</span><input type="date" class="inp" id="mDate" value="${dv}" max="${k}"></label>
-   <div class="grid2" style="gap:10px">${MFIELDS.map(([f,n,u]) => { const last = latestWith(f); return `<label class="field"><span>${n} (${u})</span><input class="inp" data-mf="${f}" type="number" inputmode="decimal" step="0.1" placeholder="${last ? 'last ' + fmtN(last[f],1) : '—'}"></label>`; }).join('')}</div>
-   <div class="small muted mb">Leave a field empty to skip it. Measure at the same spot each week.</div>
-   <button class="btn" data-a="saveMeas">Save</button>`);
+   <div class="grid2" style="gap:10px">${MFIELDS.map(([f,n,u]) => { const last = latestWith(f); return `<label class="field"><span>${n} (${u})</span><input class="inp" data-mf="${f}" type="text" inputmode="decimal" autocomplete="off" value="${ed && ed[f] != null ? String(ed[f]).replace('.', ',') : ''}" placeholder="${last ? 'last ' + fmtN(last[f],1) : '—'}"></label>`; }).join('')}</div>
+   <div class="small muted mb">${ed ? 'Change any value. Empty a field to remove that value.' : 'Leave a field empty to skip it. Measure at the same spot each week.'}</div>
+   <input type="hidden" id="mEdit" value="${ed ? ed.date : ''}">
+   <button class="btn" data-a="saveMeas">${ed ? 'Save changes' : 'Save'}</button>
+   ${ed ? `<button class="btn ghost mt" data-a="delMeas" data-d="${ed.date}">Delete this entry</button>` : ''}`);
 }
 function saveMeas(){
   const date = $('#mDate').value || todayKey(); const e = {date}; let n = 0;
   document.querySelectorAll('[data-mf]').forEach(el => { const v = num(el.value); if (v != null) { e[el.dataset.mf] = v; n++; } });
-  if (!n) return toast('Enter at least one value');
+  if (!n) return toast('Enter at least one value, or delete the entry');
   const wn = $('#wName'); if (wn && wn.value.trim()) S.settings.name = wn.value.trim();
+  const editing = $('#mEdit') && $('#mEdit').value;
+  if (editing) S.measurements = S.measurements.filter(m => m.date !== editing && m.date !== date);
   const ex = S.measurements.find(m => m.date === date); if (ex) Object.assign(ex, e); else S.measurements.push(e);
   save(); closeSheet(); ui.tab = 'body'; render(); checkBadges(); toast('Measurements saved');
 }
@@ -326,7 +350,7 @@ function stepsSheet(){
     <div class="lbl mb">Or enter manually</div>
     <label class="field"><span>Date</span><input type="date" class="inp" id="sDate" value="${k}" max="${k}"></label>
     <label class="field"><span>Steps</span><input class="inp" id="sSteps" type="number" inputmode="numeric" value="${d.steps ?? ''}"></label>
-    <div class="grid2" style="gap:10px"><label class="field"><span>Distance (km)</span><input class="inp" id="sKm" type="number" inputmode="decimal" step="any" value="${d.km ?? ''}"></label><label class="field"><span>Active energy (kcal)</span><input class="inp" id="sKcal" type="number" inputmode="numeric" value="${d.kcal ?? ''}"></label></div>
+    <div class="grid2" style="gap:10px"><label class="field"><span>Distance (km)</span><input class="inp" id="sKm" type="text" inputmode="decimal" autocomplete="off" value="${d.km ?? ''}"></label><label class="field"><span>Active energy (kcal)</span><input class="inp" id="sKcal" type="number" inputmode="numeric" value="${d.kcal ?? ''}"></label></div>
     <button class="btn" data-a="saveSteps">Save</button>
    </div>`);
 }
@@ -341,15 +365,14 @@ function guideSheet(){
   const url = location.href.split('#')[0];
   openSheet(`${sheetHead('Steps Shortcut', 'One-time setup · 3 minutes')}
   <div class="glass dark card small" style="line-height:1.6">
-   <b style="font-weight:600">1.</b> Open the <b>Shortcuts</b> app → <b>+</b> → name it <b>Bride Mode steps</b>.<br>
-   <b style="font-weight:600">2.</b> Add <b>Find Health Samples</b>: Type <b>Steps</b>, Start Date <b>is today</b>.<br>
-   <b style="font-weight:600">3.</b> Add <b>Calculate Statistics</b>: <b>Sum</b> of Health Samples.<br>
-   <b style="font-weight:600">4.</b> Optional: repeat steps 2–3 with <b>Walking + Running Distance</b> and <b>Active Energy</b>.<br>
-   <b style="font-weight:600">5.</b> Add <b>Text</b> and type: <span style="font-family:ui-monospace,monospace;background:rgba(0,0,0,.25);padding:2px 6px;border-radius:6px">BM|</span> then insert <b>Current Date</b> (format: Custom <span style="font-family:ui-monospace,monospace">yyyy-MM-dd</span>), then <span style="font-family:ui-monospace,monospace">|</span> and the <b>steps Sum</b> (and optionally <span style="font-family:ui-monospace,monospace">|distance|energy</span>).<br>
-   <b style="font-weight:600">6.</b> Add <b>Copy to Clipboard</b>.<br>
-   <b style="font-weight:600">7.</b> Allow Health access when asked.<br><br>
-   Then each evening: run the Shortcut (or add it to your Home Screen or Back Tap), open Bride Mode, tap the steps card → <b>Sync from Shortcut</b>.<br><br>
-   Example text: <span style="font-family:ui-monospace,monospace;background:rgba(0,0,0,.25);padding:2px 6px;border-radius:6px">BM|2026-12-05|8421|6.2|310</span>
+   <b style="font-weight:600">1.</b> Open <b>Shortcuts</b> → <b>+</b> → name it <b>Bride Mode steps</b>.<br>
+   <b style="font-weight:600">2.</b> Add <b>Find Health Samples</b>: Type <b>is Steps</b>, Start Date <b>is today</b>.<br>
+   <b style="font-weight:600">3.</b> Add <b>Calculate Statistics</b> and tap the blue word to choose <b>Sum</b>.<br>
+   <b style="font-weight:600">4.</b> Add <b>Text</b>, type <span style="font-family:ui-monospace,monospace;background:rgba(0,0,0,.25);padding:2px 6px;border-radius:6px">BM|</span> then insert the <b>Statistics</b> variable from the bar above the keyboard.<br>
+   <b style="font-weight:600">5.</b> Add <b>Copy to Clipboard</b>.<br>
+   <b style="font-weight:600">6.</b> Run it once and allow Health access.<br><br>
+   Then each evening: run the Shortcut, open Bride Mode, tap the steps card → <b>Sync from Shortcut</b>.<br><br>
+   Example text: <span style="font-family:ui-monospace,monospace;background:rgba(0,0,0,.25);padding:2px 6px;border-radius:6px">BM|8421</span>
   </div>
   <div class="glass dark card small" style="line-height:1.6"><b style="font-weight:600">Reminders</b><br>Web apps can't schedule notifications on their own. In Shortcuts → <b>Automation</b>, create: <b>Time of Day, Thursday 7:30</b> → <b>Show Notification</b> "Measurement day ✨", and <b>Daily 20:30</b> → run <b>Bride Mode steps</b> + a notification "Sync your steps".</div>
   <div class="small muted">App address: ${esc(url)}</div>`);
@@ -396,7 +419,7 @@ function settingsSheet(){
   const s = S.settings;
   openSheet(`${sheetHead('Settings')}
    <label class="field"><span>Your first name</span><input class="inp" id="stName" value="${esc(s.name)}" placeholder="For your greeting"></label>
-   <div class="grid2" style="gap:10px"><label class="field"><span>Start date</span><input type="date" class="inp" id="stStart" value="${s.startDate}"></label><label class="field"><span>Goal weight (kg)</span><input class="inp" id="stGoal" type="number" step="0.1" inputmode="decimal" value="${s.goalWeight}"></label></div>
+   <div class="grid2" style="gap:10px"><label class="field"><span>Start date</span><input type="date" class="inp" id="stStart" value="${s.startDate}"></label><label class="field"><span>Goal weight (kg)</span><input class="inp" id="stGoal" type="text" inputmode="decimal" autocomplete="off" value="${s.goalWeight}"></label></div>
    <label class="field"><span>First dress fitting</span><input type="date" class="inp" id="stFit" value="${s.fittingDate}"></label>
    <label class="field"><span>Wedding day</span><input type="date" class="inp" id="stWed" value="${s.weddingDate}"></label>
    <label class="row small mb" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="stApprox" ${s.weddingApprox?'checked':''} style="width:20px;height:20px;accent-color:#fff"> Exact date not set yet (show months)</label>
@@ -503,8 +526,8 @@ async function compareSheet(pose){
 
 /* ================= events ================= */
 const A = {
-  tab: t => { ui.tab = t.dataset.t; render(); scrollTo(0, 0); },
-  close: () => closeSheet(), closeBg: (t, e) => { if (e.target === t) closeSheet(); },
+  tab: t => { if (t.dataset.t !== ui.tab) { ui.hist.push(ui.tab); if (ui.hist.length > 20) ui.hist.shift(); } ui.tab = t.dataset.t; render(); scrollTo(0, 0); },
+  close: () => sheetStack.length > 1 ? backSheet() : closeSheet(), closeBg: (t, e) => { if (e.target === t) closeSheet(); },
   steps: (t, e) => { if (e.target.closest('[data-a=goal]')) return; stepsSheet(); },
   goal: t => { day(todayKey()).goal = +t.dataset.g; save(); render(); },
   habit: t => { const h = t.dataset.h, k = todayKey();
@@ -522,6 +545,8 @@ const A = {
   delSess: t => { if (!confirm('Delete this session?')) return; S.sessions = S.sessions.filter(s => s.id !== t.dataset.id); save(); closeSheet(); render(); },
   period: t => { ui.period = t.dataset.p; ui.poff = 0; render(); }, poff: t => { ui.poff = Math.min(0, ui.poff + +t.dataset.d); render(); },
   measure: () => measureSheet(false), saveMeas,
+  editMeas: t => measureSheet(false, t.dataset.d),
+  delMeas: t => { if (!confirm('Delete the measurements of ' + fmtLong(t.dataset.d) + '?')) return; S.measurements = S.measurements.filter(m => m.date !== t.dataset.d); save(); closeSheet(); render(); toast('Entry deleted'); },
   bmode: t => { ui.bmode = t.dataset.m; render(); }, outline: () => { ui.outline = !ui.outline; render(); },
   bfield: t => { ui.bfield = t.dataset.f; render(); }, brange: t => { ui.brange = t.dataset.r; render(); },
   paste: () => pasteSteps(),
@@ -546,12 +571,48 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.id === 'mDate' && !$('#wName') && S.measurements.some(m => m.date === t.value)) { measureSheet(false, t.value); return; }
   if (t.id === 'logDate') { collectForm(); ui.logDate = t.value || todayKey(); render(); }
   if (t.dataset.rf === 'name') { collectForm(); render(); }
   if (t.id === 'importFile' && t.files[0]) importBackup(t.files[0]);
   if (t.id === 'photoFile' && t.files[0]) { const b = await fileToBlob(t.files[0]); storePhoto(b); }
   if (t.id === 'cmpA' || t.id === 'cmpB') { const img = t.id === 'cmpA' ? '#cmpImgA' : '#cmpImgB'; $(img).src = await photoURL(t.value); }
 });
+
+
+/* ================= gestures: swipe down closes a sheet, fast swipe right goes back ================= */
+(function gestures(){
+  let g = null;
+  const noSwipe = el => el.closest('input[type=range], .hscroll, .cmp, video, textarea, select');
+  document.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { g = null; return; }
+    const t = e.touches[0], sh = e.target.closest('.sheet');
+    g = {x:t.clientX, y:t.clientY, t:Date.now(), sh, dx:0, dy:0, mode:null, blocked: !!noSwipe(e.target), top: sh ? sh.scrollTop <= 0 : false};
+  }, {passive:true});
+  document.addEventListener('touchmove', e => {
+    if (!g || g.blocked) return;
+    const t = e.touches[0]; g.dx = t.clientX - g.x; g.dy = t.clientY - g.y;
+    if (!g.mode) {
+      if (Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8) return;
+      g.mode = Math.abs(g.dx) > Math.abs(g.dy) ? (g.dx > 0 ? 'right' : 'none') : (g.dy > 0 && g.sh && g.top ? 'down' : 'none');
+    }
+    if (g.mode === 'down' && g.sh) { if (g.sh.scrollTop > 0) { g.mode = 'none'; return; } e.preventDefault(); g.sh.style.transition = 'none'; g.sh.style.transform = `translateY(${Math.max(0, g.dy)}px)`; }
+    if (g.mode === 'right') { const el = g.sh || $('#app'); el.style.transition = 'none'; el.style.transform = `translateX(${Math.max(0, g.dx)*.6}px)`; }
+  }, {passive:false});
+  document.addEventListener('touchend', () => {
+    if (!g) return; const dt = Math.max(1, Date.now() - g.t);
+    if (g.mode === 'down' && g.sh) {
+      if (g.dy > 120 || (g.dy > 40 && g.dy / dt > .5)) animateClose(g.sh, 'down', closeSheet);
+      else { g.sh.style.transition = 'transform .25s cubic-bezier(.2,.9,.3,1)'; g.sh.style.transform = ''; }
+    }
+    if (g.mode === 'right') {
+      const el = g.sh || $('#app'), fast = g.dx > 60 && g.dx / dt > .35, far = g.dx > 140;
+      el.style.transition = 'transform .25s cubic-bezier(.2,.9,.3,1)'; el.style.transform = '';
+      if (fast || far) { if (!goBack() && !g.sh) {} }
+    }
+    g = null;
+  }, {passive:true});
+})();
 
 /* ================= boot ================= */
 (function boot(){
